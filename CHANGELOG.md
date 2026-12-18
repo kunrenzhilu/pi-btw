@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Fixed
+- **Regular-mode mouse selection**: BTW no longer enables terminal mouse
+  reporting in regular (main-screen) TUI mode, so native drag-select and copy
+  work inside the overlay again. Fullscreen mode was unaffected (Pi owns mouse
+  reporting and its own selection there). Wheel scrolling of the overlay
+  transcript in regular mode is now opt-in via `PI_BTW_MOUSE_SCROLL=1`;
+  `PgUp`/`PgDn` always scroll the transcript.
+
 ## [0.5.0] - 2026-09-15
 
 Requires Pi 0.85.1 or newer.

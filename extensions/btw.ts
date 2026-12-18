@@ -54,6 +54,15 @@ const BTW_THINKING_OVERRIDE_TYPE = "btw-thinking-override";
 export const OVERLAY_REFRESH_MIN_INTERVAL_MS = 250;
 const BTW_DEFAULT_FOCUS_SHORTCUTS: readonly KeyId[] = [Key.alt("/"), Key.super("/"), Key.ctrlAlt("w")];
 const BTW_FOCUS_KEYS_ENV = "PI_BTW_FOCUS_KEYS";
+/**
+ * Opt-in flag: capture the mouse (wheel scroll of the overlay transcript) even in
+ * regular (main-screen) TUI mode.
+ *
+ * Regular-mode Pi deliberately leaves mouse input to the terminal so the terminal's
+ * native drag-selection and copy keep working. Capturing the mouse there disables
+ * that native selection, so BTW only does it when the user asks for it.
+ */
+export const BTW_MOUSE_SCROLL_ENV = "PI_BTW_MOUSE_SCROLL";
 const BTW_FOCUS_MODIFIERS = new Set(["ctrl", "shift", "alt", "super"]);
 // Mirrors the SpecialKey union in @earendil-works/pi-tui keys.d.ts (lower-cased).
 const BTW_FOCUS_SPECIAL_KEYS = new Set([
@@ -100,6 +109,29 @@ export function resolveBtwFocusShortcuts(env: NodeJS.ProcessEnv = process.env): 
  * modifiers followed by exactly one base key (letter, digit, symbol, or named special key).
  * Rejects typos like "cmd+/" or "control+x" and duplicate/empty segments.
  */
+/**
+ * Whether BTW should own terminal mouse reporting for the overlay.
+ *
+ * Fullscreen Pi owns terminal mouse reporting for the whole session (and implements
+ * its own selection), so BTW never writes those escape sequences there. Regular-mode
+ * Pi does not, and BTW must not take the mouse away from the terminal unless
+ * PI_BTW_MOUSE_SCROLL opts in — otherwise native drag-select/copy inside the overlay
+ * stops working.
+ */
+export function shouldManageMouseReporting(
+  tuiMode: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (tuiMode === "fullscreen") {
+    return false;
+  }
+  const raw = env[BTW_MOUSE_SCROLL_ENV];
+  if (typeof raw !== "string") {
+    return false;
+  }
+  return ["1", "true", "yes", "on"].includes(raw.trim().toLowerCase());
+}
+
 export function isValidFocusShortcut(candidate: string): boolean {
   const segments = candidate.split("+");
   const base = segments.pop();
@@ -1600,9 +1632,10 @@ class BtwOverlayComponent extends Container implements Focusable {
     }
     this._focused = value;
     this.input.focused = value;
-    // Mouse reporting follows focus: while the overlay is focused we capture
-    // the wheel for transcript scrolling; the moment focus moves back to the
-    // main editor (Alt+/) the terminal gets its native wheel scrolling back.
+    // Mouse reporting (when BTW owns it at all) follows focus: while the overlay
+    // is focused we capture the wheel for transcript scrolling; the moment focus
+    // moves back to the main editor (Alt+/) the terminal gets its native wheel
+    // scrolling back.
     if (this.managesMouseReporting) {
       this.setMouseReporting(value);
     }
@@ -1636,9 +1669,10 @@ class BtwOverlayComponent extends Container implements Focusable {
     this.tui = tui;
     this.theme = theme;
     this.markdownTheme = getMarkdownTheme();
-    // Fullscreen Pi owns mouse reporting for the entire terminal session. In
-    // regular mode BTW manages it while the overlay exists.
-    this.managesMouseReporting = tui.mode !== "fullscreen";
+    // Fullscreen Pi owns mouse reporting for the entire terminal session. Regular
+    // mode leaves the mouse to the terminal (native selection/copy) unless the user
+    // opts into BTW capturing it for wheel scrolling.
+    this.managesMouseReporting = shouldManageMouseReporting(this.tuiMode, process.env);
     this.readTranscriptEntries = readTranscriptEntries;
     this.getStatus = getStatus;
     this.getMode = getMode;
@@ -1734,6 +1768,10 @@ class BtwOverlayComponent extends Container implements Focusable {
       wrapped.push(...wrapTextWithAnsi(line, Math.max(1, innerWidth)));
     }
     return wrapped;
+  }
+
+  private get tuiMode(): string | undefined {
+    return (this.tui as TUI & { mode?: string }).mode;
   }
 
   private getDialogHeight(): number {
@@ -1949,7 +1987,8 @@ class BtwOverlayComponent extends Container implements Focusable {
     const status = this.getStatus() ?? "Ready. Enter submits; Escape dismisses without clearing.";
     this.statusTextValue = status;
     this.statusText.setText(this.statusTextValue);
-    this.hintsTextValue = `Wheel/PgUp/PgDn scroll · ↑↓ history (empty input) · Enter · ${BTW_FOCUS_SHORTCUTS_LABEL} focus · Alt+w width · Esc`;
+    const scrollKeys = this.tuiMode === "fullscreen" || this.managesMouseReporting ? "Wheel/PgUp/PgDn" : "PgUp/PgDn";
+    this.hintsTextValue = `${scrollKeys} scroll · ↑↓ history (empty input) · Enter · ${BTW_FOCUS_SHORTCUTS_LABEL} focus · Alt+w width · Esc`;
     this.hintsText.setText(this.hintsTextValue);
     this.tui.requestRender();
   }

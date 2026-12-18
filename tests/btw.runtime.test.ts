@@ -7,6 +7,7 @@ import btwExtension, {
   OVERLAY_REFRESH_MIN_INTERVAL_MS,
   renderMainTranscript,
   resolveBtwFocusShortcuts,
+  shouldManageMouseReporting,
 } from "../extensions/btw";
 
 const {
@@ -1848,30 +1849,40 @@ describe("btw runtime behavior", () => {
   });
 
   it("restores mouse reporting: focus follows the wheel, dispose always releases", async () => {
-    const harness = createHarness();
-    await harness.runSessionStart();
-    await harness.command("btw", "");
+    const previous = process.env.PI_BTW_MOUSE_SCROLL;
+    process.env.PI_BTW_MOUSE_SCROLL = "1";
+    try {
+      const harness = createHarness([], { tuiMode: "regular" });
+      await harness.runSessionStart();
+      await harness.command("btw", "");
 
-    expect(harness.terminalWrites.some((w: string) => w.includes("\x1b[?1000h"))).toBe(true);
+      expect(harness.terminalWrites.some((w: string) => w.includes("\x1b[?1000h"))).toBe(true);
 
-    const overlay = harness.latestOverlayComponent();
-    const lastMouseWrite = () => {
-      for (let i = harness.terminalWrites.length - 1; i >= 0; i--) {
-        const w = harness.terminalWrites[i];
-        if (w.includes("?1000")) return w;
+      const overlay = harness.latestOverlayComponent();
+      const lastMouseWrite = () => {
+        for (let i = harness.terminalWrites.length - 1; i >= 0; i--) {
+          const w = harness.terminalWrites[i];
+          if (w.includes("?1000")) return w;
+        }
+        return "";
+      };
+
+      overlay.focused = false;
+      expect(lastMouseWrite()).toContain("\x1b[?1000l");
+
+      overlay.focused = true;
+      expect(lastMouseWrite()).toContain("\x1b[?1000h");
+
+      overlay.input.onEscape?.();
+      await flushAsyncWork();
+      expect(lastMouseWrite()).toContain("\x1b[?1000l");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.PI_BTW_MOUSE_SCROLL;
+      } else {
+        process.env.PI_BTW_MOUSE_SCROLL = previous;
       }
-      return "";
-    };
-
-    overlay.focused = false;
-    expect(lastMouseWrite()).toContain("\x1b[?1000l");
-
-    overlay.focused = true;
-    expect(lastMouseWrite()).toContain("\x1b[?1000h");
-
-    overlay.input.onEscape?.();
-    await flushAsyncWork();
-    expect(lastMouseWrite()).toContain("\x1b[?1000l");
+    }
   });
 
   it("dismisses immediately on Escape when the side session is idle", async () => {
@@ -2444,22 +2455,58 @@ describe("btw runtime behavior", () => {
     expect(harness.terminalWrites).toEqual([]);
   });
 
-  it("balances BTW-owned terminal mouse reporting in regular mode", async () => {
+  it("leaves mouse reporting to the terminal in regular mode so native selection keeps working", async () => {
     const harness = createHarness([], { tuiMode: "regular" });
 
     await harness.runSessionStart();
     await harness.command("btw", "");
 
-    expect(harness.terminalWrites).toEqual(["\x1b[?1000h\x1b[?1006h"]);
-
     const overlay = harness.latestOverlayComponent();
+    expect(overlay.focused).toBe(true);
+    expect(harness.terminalWrites).toEqual([]);
+
     overlay.input.onEscape?.();
     await flushAsyncWork();
 
-    expect(harness.terminalWrites).toEqual([
-      "\x1b[?1000h\x1b[?1006h",
-      "\x1b[?1000l\x1b[?1006l",
-    ]);
+    expect(harness.terminalWrites).toEqual([]);
+  });
+
+  it("balances BTW-owned terminal mouse reporting in regular mode when PI_BTW_MOUSE_SCROLL opts in", async () => {
+    const previous = process.env.PI_BTW_MOUSE_SCROLL;
+    process.env.PI_BTW_MOUSE_SCROLL = "1";
+    try {
+      const harness = createHarness([], { tuiMode: "regular" });
+
+      await harness.runSessionStart();
+      await harness.command("btw", "");
+
+      expect(harness.terminalWrites).toEqual(["\x1b[?1000h\x1b[?1006h"]);
+
+      const overlay = harness.latestOverlayComponent();
+      overlay.input.onEscape?.();
+      await flushAsyncWork();
+
+      expect(harness.terminalWrites).toEqual([
+        "\x1b[?1000h\x1b[?1006h",
+        "\x1b[?1000l\x1b[?1006l",
+      ]);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.PI_BTW_MOUSE_SCROLL;
+      } else {
+        process.env.PI_BTW_MOUSE_SCROLL = previous;
+      }
+    }
+  });
+
+  it("resolves mouse-reporting ownership across TUI modes and the opt-in env flag", () => {
+    expect(shouldManageMouseReporting("fullscreen", {})).toBe(false);
+    expect(shouldManageMouseReporting("fullscreen", { PI_BTW_MOUSE_SCROLL: "1" })).toBe(false);
+    expect(shouldManageMouseReporting("regular", {})).toBe(false);
+    expect(shouldManageMouseReporting(undefined, {})).toBe(false);
+    expect(shouldManageMouseReporting("regular", { PI_BTW_MOUSE_SCROLL: "0" })).toBe(false);
+    expect(shouldManageMouseReporting("regular", { PI_BTW_MOUSE_SCROLL: "1" })).toBe(true);
+    expect(shouldManageMouseReporting("regular", { PI_BTW_MOUSE_SCROLL: " TRUE " })).toBe(true);
   });
 
   it("toggles BTW overlay focus with the registered focus shortcuts without closing it", async () => {

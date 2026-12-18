@@ -90,6 +90,8 @@ pi install /absolute/path/to/pi-btw
 - identifiers combine `ctrl`, `shift`, `alt`, and `super` with a single base key (letter, digit, symbol, or named key like `enter`/`f5`); blank or invalid entries are ignored, and the defaults are kept if none are usable
 - while BTW is streaming, the first `Esc` aborts the request and keeps its partial transcript visible; press `Esc` again to dismiss
 - while BTW is idle, `Esc` dismisses the overlay immediately
+- in regular (non-fullscreen) TUI mode, BTW leaves the mouse to the terminal, so plain drag-select and copy work inside the overlay; scroll the transcript with `PgUp`/`PgDn`
+- set `PI_BTW_MOUSE_SCROLL=1` to let BTW capture the wheel for transcript scrolling in regular mode instead (native drag-select then needs your terminal's bypass, usually Shift+drag)
 - BTW now opens top-centered so the main session remains visible underneath it
 
 ### `/btw:new [question]`

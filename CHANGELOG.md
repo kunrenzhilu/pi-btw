@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 ### Fixed
+- **Main-session context on Pi >= 0.87**: BTW seeded the aside sub-session by
+  assigning `session.agent.state.messages`, which Pi 0.87+ no longer treats as
+  the request context (the SessionManager projection is canonical), so `/btw`
+  opened with no main-session transcript at all. The seed is now appended to
+  the aside's in-memory SessionManager and surfaced through `refreshContext()`;
+  the old assignment stays as a fallback for older Pi versions.
 - **Regular-mode mouse selection**: BTW no longer enables terminal mouse
   reporting in regular (main-screen) TUI mode, so native drag-select and copy
   work inside the overlay again. Fullscreen mode was unaffected (Pi owns mouse

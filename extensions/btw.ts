@@ -2434,7 +2434,20 @@ export default function (pi: ExtensionAPI) {
 
     const { messages: seedMessages, sideThreadStartIndex } = buildBtwSeedState(ctx, pendingThread, mode, settings.model);
     if (seedMessages.length > 0) {
-      session.agent.state.messages = seedMessages as typeof session.state.messages;
+      // Pi >= 0.87 makes the SessionManager canonical for the provider context: assigning
+      // `agent.state.messages` no longer replaces future request history, so a seed that
+      // only lived there was silently dropped before the first request. Record the seed as
+      // entries in the aside's in-memory session manager and refresh the context from it.
+      // Older Pi versions have no refreshContext() and still read `agent.state.messages`.
+      for (const message of seedMessages) {
+        session.sessionManager?.appendMessage?.(message);
+      }
+      const refreshableSession = session as AgentSession & { refreshContext?: () => void };
+      if (typeof refreshableSession.refreshContext === "function") {
+        refreshableSession.refreshContext();
+      } else {
+        session.agent.state.messages = seedMessages as typeof session.state.messages;
+      }
     }
 
     return { session, mode, subscriptions: new Set(), sideThreadStartIndex, promptQueue: Promise.resolve() };

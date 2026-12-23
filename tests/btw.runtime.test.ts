@@ -341,6 +341,9 @@ function createMockAgentSession(options: any) {
   const listeners = new Set<(event: any) => void>();
   let seedMessages: any[] = [];
   let stateMessages: any[] = [];
+  // Mirrors pi >= 0.87: the SessionManager is canonical for the provider context, so
+  // request messages come from these entries, not from agent.state.messages.
+  const entryMessages: any[] = [];
   let isStreaming = false;
 
   const emit = (event: any) => {
@@ -360,6 +363,12 @@ function createMockAgentSession(options: any) {
   };
 
   const session = {
+    sessionManager: {
+      appendMessage: vi.fn((message: any) => {
+        entryMessages.push(structuredClone(message));
+        return `entry-${entryMessages.length}`;
+      }),
+    },
     agent: {
       state: {
         get messages() {
@@ -372,6 +381,12 @@ function createMockAgentSession(options: any) {
         },
       },
     },
+    // pi >= 0.87 rebuilds agent.state.messages from the session projection on refresh.
+    refreshContext: vi.fn(() => {
+      seedMessages = entryMessages.map((message) => structuredClone(message));
+      stateMessages = seedMessages.map((message) => structuredClone(message));
+      record.seedMessages = seedMessages;
+    }),
     state: {
       get messages() {
         return stateMessages;
@@ -395,9 +410,10 @@ function createMockAgentSession(options: any) {
         content: [{ type: "text" as const, text }],
         timestamp: Date.now(),
       };
+      entryMessages.push(structuredClone(userMessage));
       const context: StreamContext = {
         systemPrompt: buildMockSystemPrompt(options),
-        messages: [...stateMessages.map((message) => structuredClone(message)), userMessage],
+        messages: entryMessages.map((message) => structuredClone(message)),
       };
       record.promptCalls.push({ text, context });
 
@@ -470,7 +486,8 @@ function createMockAgentSession(options: any) {
       }
       emit({ type: "message_end", message: finalMessage });
       emit({ type: "turn_end", message: finalMessage, toolResults });
-      stateMessages = [...context.messages.map((message) => structuredClone(message)), structuredClone(finalMessage)];
+      entryMessages.push(structuredClone(finalMessage));
+      stateMessages = entryMessages.map((message) => structuredClone(message));
     }),
     abort: vi.fn(async () => {
       isStreaming = false;
@@ -1287,6 +1304,58 @@ describe("btw runtime behavior", () => {
     expect(transcriptText).toContain("--- [main] assistant ---\nmain session answer");
     expect(transcriptText).not.toContain("saved btw note");
     expect(seedTexts.join("\n")).not.toContain("saved btw note");
+  });
+
+  it("delivers the contextual seed through the session manager so pi >= 0.87 request projection keeps it", async () => {
+    const harness = createHarness([
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "main session task" }],
+        timestamp: Date.now(),
+      } as SessionEntry,
+    ]);
+
+    await harness.runSessionStart();
+    await harness.command("btw", "contextual start");
+
+    const record = subSessionRecords[0];
+    // The seed must be recorded as session entries, not only on agent.state.messages.
+    expect(record.session.sessionManager.appendMessage).toHaveBeenCalled();
+    expect(record.session.refreshContext).toHaveBeenCalled();
+
+    // The mock builds the request context from session entries, exactly like pi >= 0.87.
+    const requestTexts = (record.promptCalls[0].context.messages as any[]).map(
+      (message) => (message.content[0] as any)?.text ?? "",
+    );
+    expect(requestTexts.some((text) => text.includes("MAIN SESSION TRANSCRIPT"))).toBe(true);
+    expect(requestTexts.join("\n")).toContain("main session task");
+    expect(requestTexts).toContain("contextual start");
+  });
+
+  it("falls back to agent.state.messages seeding on pi versions without refreshContext", async () => {
+    const harness = createHarness([
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "main session task" }],
+        timestamp: Date.now(),
+      } as SessionEntry,
+    ]);
+    createAgentSessionMock.mockImplementationOnce(async (options: any) => {
+      const result = await (createAgentSessionMock.getMockImplementation() as any)(options);
+      delete result.session.refreshContext;
+      return result;
+    });
+
+    await harness.runSessionStart();
+    await harness.command("btw", "contextual start");
+
+    const record = subSessionRecords[0];
+    expect(record.seedMessages.length).toBeGreaterThan(0);
+    expect(
+      record.seedMessages.map((message) => (message.content[0] as any)?.text ?? "").join("\n"),
+    ).toContain("main session task");
   });
 
   it("switching to tangent recreates the sub-session without inherited main-session context", async () => {

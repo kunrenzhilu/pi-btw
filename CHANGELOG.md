@@ -5,6 +5,10 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 ### Fixed
+- **Overlay transcript scrolling without PgUp/PgDn**: Mac keyboards (and
+  laptops without dedicated paging keys) can now scroll the overlay transcript
+  with `Option(Alt)+↑/↓` (one line) or `Alt+PageUp/PageDown` (one page);
+  `Fn+↑/↓`, which macOS sends as `PageUp`/`PageDown`, keeps working as before.
 - **Main-session context on Pi >= 0.87**: BTW seeded the aside sub-session by
   assigning `session.agent.state.messages`, which Pi 0.87+ no longer treats as
   the request context (the SessionManager projection is canonical), so `/btw`

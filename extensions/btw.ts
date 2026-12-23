@@ -1847,14 +1847,20 @@ class BtwOverlayComponent extends Container implements Focusable {
       this.recallActive = false;
     }
 
-    if (matchesKey(data, Key.pageUp) || isUp) {
-      const step = matchesKey(data, Key.pageUp) ? Math.max(1, this.transcriptViewportHeight - 1) : 1;
+    const isPageUp = matchesKey(data, Key.pageUp) || matchesKey(data, Key.alt("pageUp"));
+    const isPageDown = matchesKey(data, Key.pageDown) || matchesKey(data, Key.alt("pageDown"));
+    // Mac keyboards have no PgUp/PgDn keys, so Option(Alt)+↑/↓ scrolls the transcript too.
+    const isAltUp = matchesKey(data, Key.alt("up"));
+    const isAltDown = matchesKey(data, Key.alt("down"));
+
+    if (isPageUp || isAltUp || isUp) {
+      const step = isPageUp ? Math.max(1, this.transcriptViewportHeight - 1) : 1;
       this.scrollTranscript(-step);
       return;
     }
 
-    if (matchesKey(data, Key.pageDown) || isDown) {
-      const step = matchesKey(data, Key.pageDown) ? Math.max(1, this.transcriptViewportHeight - 1) : 1;
+    if (isPageDown || isAltDown || isDown) {
+      const step = isPageDown ? Math.max(1, this.transcriptViewportHeight - 1) : 1;
       this.scrollTranscript(step);
       return;
     }
@@ -1987,7 +1993,7 @@ class BtwOverlayComponent extends Container implements Focusable {
     const status = this.getStatus() ?? "Ready. Enter submits; Escape dismisses without clearing.";
     this.statusTextValue = status;
     this.statusText.setText(this.statusTextValue);
-    const scrollKeys = this.tuiMode === "fullscreen" || this.managesMouseReporting ? "Wheel/PgUp/PgDn" : "PgUp/PgDn";
+    const scrollKeys = this.tuiMode === "fullscreen" || this.managesMouseReporting ? "Wheel/PgUp/PgDn/Alt+↑↓" : "PgUp/PgDn (Mac Fn+↑↓) / Alt+↑↓";
     this.hintsTextValue = `${scrollKeys} scroll · ↑↓ history (empty input) · Enter · ${BTW_FOCUS_SHORTCUTS_LABEL} focus · Alt+w width · Esc`;
     this.hintsText.setText(this.hintsTextValue);
     this.tui.requestRender();

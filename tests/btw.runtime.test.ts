@@ -2540,6 +2540,53 @@ describe("btw runtime behavior", () => {
     expect(harness.terminalWrites).toEqual([]);
   });
 
+  it("scrolls the overlay transcript with Mac-friendly keys (Option+↑/↓ and Fn+↑/↓)", async () => {
+    const longAnswer = Array.from({ length: 60 }, (_, index) => `answer line ${index + 1}`).join("\n");
+    const harness = createHarness([
+      {
+        type: "custom",
+        customType: "btw-thread-entry",
+        data: {
+          question: "long question",
+          thinking: "",
+          answer: longAnswer,
+          provider: "test-provider",
+          model: "test-model",
+          api: "openai-responses",
+          thinkingLevel: "off",
+          timestamp: 1,
+        },
+      } as SessionEntry,
+    ]);
+
+    await harness.runSessionStart();
+    await harness.command("btw", "");
+
+    const overlay = harness.latestOverlayComponent();
+    const resting = overlay.render(80).join("\n");
+    expect(resting).toContain("answer line 60");
+
+    // Option+↑ (alt+up, CSI 1;3A) scrolls one line up.
+    overlay.handleInput("\x1b[1;3A");
+    const scrolledUp = overlay.render(80).join("\n");
+    expect(scrolledUp).not.toBe(resting);
+    expect(scrolledUp).not.toContain("answer line 60");
+    expect(scrolledUp).toContain("answer line 59");
+
+    // Option+↓ (alt+down) scrolls back down to the tail.
+    overlay.handleInput("\x1b[1;3B");
+    expect(overlay.render(80).join("\n")).toBe(resting);
+
+    // Fn+↑/↓ on a Mac keyboard arrives as plain pageUp/pageDown; Alt+pageUp/pageDown also works.
+    overlay.handleInput("\x1b[5~");
+    const pagedUp = overlay.render(80).join("\n");
+    expect(pagedUp).not.toBe(resting);
+    expect(pagedUp).not.toContain("answer line 60");
+
+    overlay.handleInput("\x1b[5;3~");
+    expect(overlay.render(80).join("\n")).not.toBe(pagedUp);
+  });
+
   it("balances BTW-owned terminal mouse reporting in regular mode when PI_BTW_MOUSE_SCROLL opts in", async () => {
     const previous = process.env.PI_BTW_MOUSE_SCROLL;
     process.env.PI_BTW_MOUSE_SCROLL = "1";
